@@ -116,6 +116,24 @@ h2{font-family:"Bricolage Grotesque",sans-serif;font-size:19px;font-weight:700;l
 .note.over{color:var(--neg);font-weight:600}
 .empty{color:var(--muted);padding:18px 0;text-align:center}
 
+.extabas{grid-template-columns:1fr 1fr;margin:6px 0 12px;background:var(--chip)}
+.extabas button{padding:8px 4px;font-size:13px}
+.cal{background:var(--surface);border-radius:16px;padding:10px 8px}
+.calsem,.calgrade{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.calsem span{text-align:center;font-size:11px;font-weight:700;color:var(--muted);padding-bottom:4px}
+.caldia{min-height:60px;border:0;border-radius:10px;background:var(--bg);padding:5px 4px;display:flex;flex-direction:column;align-items:stretch;gap:1px;text-align:left;cursor:pointer;color:var(--ink);font:inherit;min-width:0;overflow:hidden}
+.caldia.vazio{background:transparent}
+.caldia.hoje{box-shadow:inset 0 0 0 2px var(--forest)}
+.caldia.sel{background:var(--forest);color:var(--forest-ink);box-shadow:none}
+.caldia.sel .calv{color:var(--forest-ink)}
+.caln{font-size:12.5px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:2px}
+.calv{font-size:10px;font-weight:700;line-height:1.3;white-space:nowrap;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:clip}
+.calponto{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none}
+.calponto.venc{background:var(--neg)}
+.calponto.aberto{background:var(--sun)}
+.caldia.sel .calponto{box-shadow:0 0 0 1.5px var(--forest-ink)}
+.callegenda{display:flex;gap:12px;flex-wrap:wrap;margin:8px 4px 0;font-size:12px;align-items:center}
+.callegenda .calponto{vertical-align:0}
 .day{color:var(--muted);font-weight:700;font-size:13px;margin:22px 0 6px;text-transform:capitalize}
 .item{display:flex;align-items:stretch;background:var(--surface);border-radius:14px;margin-bottom:6px;overflow:hidden}
 .item .main{flex:1;min-width:0;display:flex;align-items:center;gap:12px;border:0;background:transparent;padding:12px 14px;text-align:left}
@@ -492,7 +510,7 @@ const centsToInput=c=>c?(c/100).toFixed(2).replace(".",","):"";
 const dorme=ms=>new Promise(r=>setTimeout(r,ms));
 async function grava(fn){let espera=700;for(let t=0;;t++){try{return await fn()}catch(e){if(e&&(e.code==="resource-exhausted"||e.code==="unavailable")&&t<7){await dorme(espera+Math.random()*400);espera=Math.min(espera*2,8000);continue}throw e}}}
 function addMes(data,n){const [y,m,d]=data.split("-").map(Number);const last=new Date(y,m+n,0).getDate();const dt=new Date(y,m-1+n,Math.min(d,last));return dt.getFullYear()+"-"+pad(dt.getMonth()+1)+"-"+pad(dt.getDate())}
-const S={graf:(()=>{try{return localStorage.getItem("financas_graf")||"es"}catch(e){return "es"}})(),parc:1,mes:ym(new Date()),itens:[],limites:{},ready:false,erro:"",semDb:false,me:null,canWrite:true,nomes:{},tipo:"despesa",cat:null,editando:null};
+const S={extModo:(()=>{try{return localStorage.getItem("financas_extrato")||"cal"}catch(e){return "cal"}})(),graf:(()=>{try{return localStorage.getItem("financas_graf")||"es"}catch(e){return "es"}})(),parc:1,mes:ym(new Date()),itens:[],limites:{},ready:false,erro:"",semDb:false,me:null,canWrite:true,nomes:{},tipo:"despesa",cat:null,editando:null};
 let db=null,user=null,unsub=null,loadTimer=null;
 const $=id=>document.getElementById(id);
 
@@ -738,7 +756,7 @@ function vPagar(){
   if(rec.length){const tr=rec.reduce((s,i)=>s+i.valor,0);out+='<h2 class="pos">A receber</h2><p class="note" style="margin:-6px 0 10px">Até '+dm(d5)+': <b>'+fmt(tr)+'</b> em '+rec.length+(rec.length===1?' valor':' valores')+'. Toque no ✓ quando o dinheiro chegar.</p>'+rec.map(linhaItem).join("")}
   return out;
 }
-function vExtrato(){
+function vExtratoLista(){
   if(!S.itens.length) return '<p class="empty" style="padding-top:40px">Nenhum lançamento em '+esc(mesCurto(S.mes))+'.</p>';
   const its=[...S.itens].sort((a,b)=>(a.data+String(a.criadoEm||0)).localeCompare(b.data+String(b.criadoEm||0)));
   let h="",dia="";
@@ -747,6 +765,43 @@ function vExtrato(){
     h+=linhaItem(i);
   }
   return h;
+}
+const valCurto=v=>{const r=v/100;return r>=1000?(r/1000).toLocaleString("pt-BR",{maximumFractionDigits:1})+"k":Math.round(r).toLocaleString("pt-BR")};
+function vExtrato(){
+  const modo=S.extModo||"cal";
+  const abas='<div class="seg extabas"><button type="button" data-extmodo="cal" class="'+(modo==="cal"?"on":"")+'">📅 Calendário</button><button type="button" data-extmodo="lista" class="'+(modo==="lista"?"on":"")+'">☰ Lista</button></div>';
+  if(modo==="lista") return abas+vExtratoLista();
+  const [y,m]=S.mes.split("-").map(Number),dias=new Date(y,m,0).getDate(),ini=new Date(y,m-1,1).getDay(),h0=hoje();
+  // dia escolhido: o que a pessoa tocou, senão hoje (se for deste mês), senão o primeiro dia com lançamento
+  const porDia={};for(const i of S.itens)(porDia[i.data]??=[]).push(i);
+  if(!S.diaSel||S.diaSel.slice(0,7)!==S.mes) S.diaSel=h0.slice(0,7)===S.mes?h0:(Object.keys(porDia).sort()[0]||S.mes+"-01");
+  let ent=0,sai=0;for(const i of S.itens){if(i.tipo==="receita")ent+=i.valor;else sai+=valorEf(i)}
+  let g='<div class="cal"><div class="calsem">'+["D","S","T","Q","Q","S","S"].map(d=>'<span>'+d+'</span>').join("")+'</div><div class="calgrade">';
+  for(let k=0;k<ini;k++) g+='<span class="calvazio"></span>';
+  for(let d=1;d<=dias;d++){
+    const ds=S.mes+"-"+pad(d),its=porDia[ds]||[];
+    let e=0,s=0,venc=false,aberto=false;
+    for(const i of its){
+      if(i.tipo==="receita"){e+=i.valor;if(i.previsto)aberto=true;if(i.previsto&&ds<h0)venc=true}
+      else{s+=valorEf(i);if(!i.pago){aberto=true;if(prazo(i)<h0)venc=true}}
+    }
+    const cls=["caldia"];if(ds===S.diaSel)cls.push("sel");if(ds===h0)cls.push("hoje");if(!its.length)cls.push("vazio");
+    const rot=new Date(y,m-1,d).toLocaleDateString("pt-BR",{weekday:"long",day:"numeric"})+(its.length?": "+its.length+(its.length===1?" lançamento":" lançamentos")+(e?", entrou "+fmt(e):"")+(s?", saiu "+fmt(s):"")+(venc?", tem pendência atrasada":aberto?", tem pendência em aberto":""):"");
+    g+='<button type="button" class="'+cls.join(" ")+'" data-dia="'+ds+'" aria-label="'+esc(rot)+'" aria-pressed="'+(ds===S.diaSel)+'">'+
+      '<span class="caln">'+d+(venc?'<i class="calponto venc"></i>':aberto?'<i class="calponto aberto"></i>':'')+'</span>'+
+      (e?'<span class="calv pos">+'+valCurto(e)+'</span>':'')+(s?'<span class="calv neg">−'+valCurto(s)+'</span>':'')+'</button>';
+  }
+  g+='</div></div>';
+  const leg='<p class="note callegenda"><span><i class="calponto venc"></i> atrasado</span><span><i class="calponto aberto"></i> a pagar ou a receber</span><span>k = mil</span></p>';
+  // lançamentos do dia escolhido
+  const [sy,sm,sd]=S.diaSel.split("-").map(Number);
+  const doDia=(porDia[S.diaSel]||[]).sort((a,b)=>String(a.criadoEm||0).localeCompare(String(b.criadoEm||0)));
+  let de=0,ds2=0;for(const i of doDia){if(i.tipo==="receita")de+=i.valor;else ds2+=valorEf(i)}
+  const titulo=new Date(sy,sm-1,sd).toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long"});
+  const lista='<div class="day" style="margin-top:18px">'+esc(titulo)+(de?' · <span class="pos">+'+fmt(de)+'</span>':'')+(ds2?' · <span class="neg">−'+fmt(ds2)+'</span>':'')+'</div>'+
+    (doDia.length?doDia.map(linhaItem).join(""):'<p class="note" style="margin:4px 2px">Nada lançado neste dia. Toque em “+ Lançar” para registrar.</p>');
+  const topo='<p class="note" style="margin:0 2px 10px">Em '+esc(mesCurto(S.mes))+': entrou <b class="pos">'+fmt(ent)+'</b> · saiu <b class="neg">'+fmt(sai)+'</b></p>';
+  return abas+topo+g+leg+lista;
 }
 
 function vOrcamento(){
@@ -792,7 +847,7 @@ function abrir(item){
   $("fDesc").value=item?item.descricao||"":"";
   opcoesPagador($("fPagoPor"),item&&item.pagoPor||S.me);
   const h=hoje();
-  $("fData").value=item?item.data:(h.slice(0,7)===S.mes?h:S.mes+"-01");
+  $("fData").value=item?item.data:(location.hash==="#extrato"&&S.extModo!=="lista"&&S.diaSel&&S.diaSel.slice(0,7)===S.mes?S.diaSel:(h.slice(0,7)===S.mes?h:S.mes+"-01"));
   $("fErr").textContent="";
   $("fExcluir").hidden=!(item&&S.canWrite); $("fExcluir").dataset.confirm="";
   $("fExcluir").textContent=item&&item.parcelas>1?(item.tipo==="receita"?"Excluir só este mês":"Excluir só esta parcela"):"Excluir lançamento";
@@ -1012,6 +1067,10 @@ $("app").onclick=e=>{
   if(it){const i=S.itens.find(x=>x.id===it.dataset.id)||(S.pagItens||[]).find(x=>x.id===it.dataset.id);if(i)abrirHist(i);return}
   const cv=e.target.closest("[data-catv]");
   if(cv){abrirCat(cv.dataset.catv);return}
+  const em=e.target.closest("[data-extmodo]");
+  if(em){S.extModo=em.dataset.extmodo;try{localStorage.setItem("financas_extrato",S.extModo)}catch(err){}render();return}
+  const dd=e.target.closest("[data-dia]");
+  if(dd){S.diaSel=dd.dataset.dia;render();return}
   const gf=e.target.closest("[data-graf]");
   if(gf){S.graf=gf.dataset.graf;try{localStorage.setItem("financas_graf",S.graf)}catch(err){}render();return}
   const gm=e.target.closest("[data-gm]");
